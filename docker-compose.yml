@@ -6,7 +6,9 @@ services:
     ports:
       - "${PORT:-8000}:8000"
     environment:
-      # 复制链接使用 127.0.0.1 + 暴露端口，本地访问即可
-      PUBLIC_BASE_URL: "http://127.0.0.1:${PORT:-8000}"
+      # 留空则自动使用浏览器当前访问的域名；如需固定地址可填写 https://你的域名
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-}"
+      # 设置后首页和文档链接都需要带 /<密钥>/ 前缀
+      ACCESS_TOKEN: "${ACCESS_TOKEN:-}"
     volumes:
       - ./docs:/app/docs:ro

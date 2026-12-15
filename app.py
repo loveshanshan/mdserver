@@ -10,9 +10,8 @@ BASE_DIR = Path(__file__).resolve().parent
 DOCS_DIR = BASE_DIR / "docs"
 
 PORT = int(os.getenv("PORT", "8000"))
-
-# 对外访问地址；未显式配置时使用 127.0.0.1 + 端口，本地访问即可
-PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", f"http://127.0.0.1:{PORT}").rstrip("/")
+ACCESS_TOKEN = os.getenv("ACCESS_TOKEN", "").strip()
+TOKEN_PREFIX = f"/{quote(ACCESS_TOKEN, safe='')}" if ACCESS_TOKEN else ""
 
 HTML_HEAD = """
 <!DOCTYPE html>
@@ -117,6 +116,26 @@ button:hover {{ background: #eaeef2; }}
 </html>
 """
 
+def get_public_base_url(handler) -> str:
+    """
+    优先使用显式配置的 PUBLIC_BASE_URL；
+    否则根据当前请求的 Host / X-Forwarded-* 自动拼出对外地址。
+    """
+    configured = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
+    if configured:
+        return configured
+
+    host = (
+        handler.headers.get("X-Forwarded-Host")
+        or handler.headers.get("Host")
+        or f"127.0.0.1:{PORT}"
+    ).split(",")[0].strip()
+    proto = (
+        handler.headers.get("X-Forwarded-Proto", "http").split(",")[0].strip()
+        or "http"
+    )
+    return f"{proto}://{host}"
+
 def render_markdown(text: str, title: str) -> str:
     body = markdown.markdown(
         text,
@@ -141,7 +160,7 @@ def safe_doc_path(relative_path: str) -> Path | None:
 
     return None
 
-def build_index_html() -> str:
+def build_index_html(base_url: str) -> str:
     if not DOCS_DIR.exists():
         DOCS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -174,16 +193,16 @@ def build_index_html() -> str:
             )
 
             for file_path in files:
-                rel = file_path.relative_to(DOCS_DIR)
-                url_path = "/doc/" + quote(str(rel))
-                full_url = PUBLIC_BASE_URL + url_path
+                rel_str = file_path.relative_to(DOCS_DIR).as_posix()
+                url_path = f"{TOKEN_PREFIX}/doc/{rel_str}"
+                full_url = base_url + url_path
 
                 parts.append(f"""
                 <div class="doc-row">
                   <div class="doc-info">
                     <div class="doc-name">{html.escape(file_path.name)}</div>
-                    <div class="doc-path">{html.escape(str(rel))}</div>
-                    <input class="copy-input" readonly value="{html.escape(full_url)}" id="url-{abs(hash(str(rel)))}">
+                    <div class="doc-path">{html.escape(rel_str)}</div>
+                    <input class="copy-input" readonly value="{html.escape(full_url)}" id="url-{abs(hash(rel_str))}">
                   </div>
                   <div class="actions">
                     <a href="{html.escape(url_path)}"><button type="button">打开</button></a>
@@ -216,19 +235,27 @@ def build_index_html() -> str:
 
     return HTML_HEAD.format(title="Markdown 文档管理", content="".join(parts))
 
+def send_html(handler, content: str) -> None:
+    body = content.encode("utf-8")
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/html; charset=utf-8")
+    handler.send_header("Content-Length", str(len(body)))
+    handler.end_headers()
+    handler.wfile.write(body)
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
 
+        if TOKEN_PREFIX:
+            if not (path == TOKEN_PREFIX or path.startswith(TOKEN_PREFIX + "/")):
+                self.send_error(404, "Not Found")
+                return
+            path = path[len(TOKEN_PREFIX):] or "/"
+
         if path == "/" or path == "/index.html":
-            content = build_index_html()
-            body = content.encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            send_html(self, build_index_html(get_public_base_url(self)))
             return
 
         if path.startswith("/doc/"):
@@ -240,22 +267,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
 
             text = file_path.read_text(encoding="utf-8")
-            page = render_markdown(text, file_path.stem)
-            body = page.encode("utf-8")
-
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            send_html(self, render_markdown(text, file_path.stem))
             return
 
         self.send_error(404, "Not Found")
 
 if __name__ == "__main__":
-    port = PORT
-    print(f"管理首页：{PUBLIC_BASE_URL}/")
-    print(f"文档访问示例：{PUBLIC_BASE_URL}/doc/合同计划/合同计划.md")
+    print(f"监听端口：{PORT}")
+    print(f"管理首页路径：{TOKEN_PREFIX or '/'}")
+    print("复制的链接会自动使用当前访问的域名；如需固定地址可设置 PUBLIC_BASE_URL")
 
-    with socketserver.TCPServer(("0.0.0.0", port), Handler) as httpd:
+    with socketserver.TCPServer(("0.0.0.0", PORT), Handler) as httpd:
         httpd.serve_forever()
