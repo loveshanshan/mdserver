@@ -1,0 +1,13 @@
+# 私密配置：环境变量文件不要上传
+.env
+
+# 本地文档内容：不纳入版本管理，仅保留目录占位文件
+docs/*
+!docs/.gitkeep
+
+# Docker Compose 本地覆盖配置
+docker-compose.override.yml
+
+# Python 缓存
+__pycache__/
+*.py[cod]
