@@ -4,10 +4,9 @@ services:
     container_name: md-server
     restart: always
     ports:
-      - "${HOST_PORT:-8000}:${PORT:-8000}"
+      - "${PORT:-8000}:8000"
     environment:
-      # 对外访问地址由 .env 中的 PUBLIC_BASE_URL 提供，无需改此文件
-      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-http://127.0.0.1:8000}"
-      PORT: "${PORT:-8000}"
+      # 复制链接使用 127.0.0.1 + 暴露端口，本地访问即可
+      PUBLIC_BASE_URL: "http://127.0.0.1:${PORT:-8000}"
     volumes:
       - ./docs:/app/docs:ro

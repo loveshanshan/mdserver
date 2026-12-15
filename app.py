@@ -9,8 +9,10 @@ from urllib.parse import quote, unquote, urlparse
 BASE_DIR = Path(__file__).resolve().parent
 DOCS_DIR = BASE_DIR / "docs"
 
-# 对外访问地址，例如 http://192.168.100.200:8000
-PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
+PORT = int(os.getenv("PORT", "8000"))
+
+# 对外访问地址；未显式配置时使用 127.0.0.1 + 端口，本地访问即可
+PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", f"http://127.0.0.1:{PORT}").rstrip("/")
 
 HTML_HEAD = """
 <!DOCTYPE html>
@@ -251,7 +253,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_error(404, "Not Found")
 
 if __name__ == "__main__":
-    port = int(os.getenv("PORT", "8000"))
+    port = PORT
     print(f"管理首页：{PUBLIC_BASE_URL}/")
     print(f"文档访问示例：{PUBLIC_BASE_URL}/doc/合同计划/合同计划.md")
 
